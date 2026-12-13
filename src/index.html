@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' file:; img-src 'self' file:; media-src 'self' file:">
+<title>RakAset</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <nav>
+    <div class="brand"><span class="badge fa">&#xf187;</span>RakAset</div>
+    <div class="label">LIBRARY</div>
+    <button class="nav" data-tab="vfx"><span class="fa">&#xf008;</span>VFX</button>
+    <button class="nav" data-tab="sfx"><span class="fa">&#xf028;</span>Sound effects</button>
+    <button class="nav" data-tab="lagu"><span class="fa">&#xf001;</span>Music</button>
+    <div class="bottom">
+      <div id="warning" hidden><span class="fa">&#xf071;</span> FFmpeg not found. Thumbnails and some previews are off.</div>
+      <button id="add" class="pill primary"><span class="fa">&#xf067;</span>Add folder</button>
+      <button id="refresh" class="pill ghost" title="F5"><span class="fa">&#xf021;</span>Refresh</button>
+    </div>
+  </nav>
+
+  <section id="content">
+    <div class="head">
+      <h1 id="heading"></h1>
+      <label class="entry"><span class="fa">&#xf002;</span><input id="search" type="search" placeholder="Search name or folder (Ctrl+F)"></label>
+    </div>
+    <div id="folders"></div>
+    <div id="sort">
+      <button class="chip" data-key="modified">Date modified</button>
+      <button class="chip" data-key="added">Date added</button>
+      <button class="chip" data-key="name">Name</button>
+      <button class="chip" data-key="size">Size</button>
+      <button id="direction" class="pill ghost"></button>
+    </div>
+    <div class="columns">
+      <div class="card table">
+        <div class="row heading"><span></span><span>NAME</span><span class="num" id="datehead">MODIFIED</span><span class="num">SIZE</span></div>
+        <div id="list" tabindex="0"></div>
+      </div>
+      <aside class="card">
+        <div id="preview"><span class="fa placeholder">&#xf04b;</span></div>
+        <div id="title">Click a file to preview it</div>
+        <div id="info" class="sub"></div>
+        <div class="tip sub">Select files, then drag them straight into Premiere Pro or After Effects.</div>
+      </aside>
+    </div>
+  </section>
+
+  <footer>
+    <span id="status"></span>
+    <button id="reveal" class="pill secondary" disabled><span class="fa">&#xf07c;</span>Show in Explorer</button>
+    <button id="trash" class="pill danger" disabled><span class="fa">&#xf1f8;</span>Delete</button>
+  </footer>
+</div>
+<script src="renderer.js"></script>
+</body>
+</html>

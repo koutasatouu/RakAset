@@ -1,0 +1,17 @@
+{
+  "name": "rakaset",
+  "productName": "RakAset",
+  "version": "0.1.0",
+  "description": "Browse, sort, preview and delete VFX, sound effects and music, then drag them into Premiere Pro or After Effects.",
+  "author": "Radit",
+  "license": "MIT",
+  "repository": "github:koutasatouu/rakaset",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "electron tests/smoke.js"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

@@ -1,0 +1,89 @@
+@font-face { font-family: "FA"; src: url("../assets/fontawesome-webfont.ttf"); }
+
+:root {
+  --bg: #161618; --side: #0f0f11; --surf: #1f1f23; --surf2: #2a2a30; --hover: #35353c;
+  --border: #2c2c32; --text: #f2f2f3; --muted: #9a9aa3; --dim: #6c6c75; --entry: #17171a;
+  --accent: #3fcf8e; --accent-h: #35b77d; --accent-fg: #08150f; --badge: #22332b;
+  --sel: #2b3a33; --warn: #f5d26b; --err: #f28b82;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px "Segoe UI", sans-serif; user-select: none; overflow: hidden; }
+.fa { font-family: "FA"; font-weight: normal; font-style: normal; }
+#app { height: 100vh; display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 56px; }
+
+button { font: bold 12px "Segoe UI", sans-serif; color: var(--text); border: 0; cursor: pointer; }
+button:disabled { cursor: default; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 18px; border-radius: 18px; }
+.primary { background: var(--accent); color: var(--accent-fg); }
+.primary:hover { background: var(--accent-h); }
+.secondary, .danger { background: var(--surf2); }
+.secondary:hover:enabled { background: var(--hover); }
+.danger { color: var(--err); }
+.danger:hover:enabled { background: #4a2b2b; }
+.ghost { background: none; color: var(--muted); }
+.ghost:hover { background: var(--surf2); }
+.secondary:disabled, .danger:disabled { background: #232328; color: #5e5e66; }
+
+nav { background: var(--side); display: flex; flex-direction: column; padding: 26px 14px 20px; }
+.brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 20px; font-size: 20px; font-weight: bold; }
+.badge { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--badge); color: var(--accent); font-size: 18px; }
+.label { color: var(--dim); font-size: 11px; font-weight: bold; padding: 0 12px 6px; }
+.nav { display: flex; align-items: center; height: 42px; margin: 2px 0; padding: 0 16px; border-radius: 12px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
+.nav .fa { width: 32px; font-size: 15px; }
+.nav:hover { background: #1a1a1e; }
+.nav.on { background: #26262c; color: var(--text); }
+.nav.on .fa { color: var(--accent); }
+.bottom { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 0 4px; }
+.bottom .primary { height: 44px; border-radius: 22px; font-size: 13px; }
+#warning { color: var(--warn); font-size: 12px; line-height: 1.5; }
+
+#content { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 28px 32px 16px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+h1 { margin: 0; font-size: 28px; white-space: nowrap; }
+.entry { display: flex; align-items: center; gap: 12px; width: 340px; height: 38px; padding: 0 18px; border-radius: 19px; background: var(--entry); border: 1px solid var(--border); color: var(--muted); }
+.entry:focus-within { border: 2px solid var(--accent); padding: 0 17px; }
+.entry:focus-within .fa { color: var(--accent); }
+.entry input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font: 13px "Segoe UI", sans-serif; }
+
+#folders { display: flex; flex-wrap: wrap; gap: 8px; max-height: 76px; overflow-y: auto; }
+.folder { display: inline-flex; align-items: center; gap: 10px; height: 32px; padding: 0 6px 0 14px; border-radius: 16px; background: var(--surf2); }
+.folder .fa { color: var(--accent); }
+.folder.missing, .folder.missing .fa { color: var(--warn); }
+.folder button { background: none; color: var(--muted); height: 24px; width: 24px; border-radius: 12px; }
+.folder button:hover { background: var(--hover); color: var(--text); }
+
+#sort { display: flex; align-items: center; gap: 8px; }
+.chip { height: 34px; padding: 0 16px; border-radius: 17px; background: var(--surf2); }
+.chip:hover { background: var(--hover); }
+.chip.on { background: var(--text); color: #121212; }
+#direction { margin-left: auto; }
+
+.columns { flex: 1; display: flex; gap: 14px; min-height: 0; }
+.card { background: var(--surf); border-radius: 20px; }
+.table { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 6px 8px 8px; }
+#list { flex: 1; overflow-y: auto; outline: none; }
+#list::-webkit-scrollbar, #folders::-webkit-scrollbar { width: 8px; }
+#list::-webkit-scrollbar-thumb, #folders::-webkit-scrollbar-thumb { background: var(--surf2); border-radius: 4px; }
+.row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 90px 70px; gap: 12px; align-items: center; height: 48px; padding: 0 12px; border-radius: 12px; content-visibility: auto; contain-intrinsic-size: 48px; }
+.row:hover { background: #26262c; }
+.row.sel { background: var(--sel); }
+.row.heading { height: 30px; flex: none; margin-right: 8px; color: var(--dim); font-size: 11px; font-weight: bold; background: none; }
+.pic { width: 64px; height: 36px; border-radius: 8px; background: var(--surf2); display: grid; place-items: center; overflow: hidden; color: var(--accent); font-size: 11px; }
+.pic img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.name, .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { color: var(--muted); font-size: 11px; }
+.num { color: var(--muted); text-align: right; font-size: 12px; }
+.row.heading .num { color: var(--dim); font-size: 11px; }
+#empty { padding: 60px 20px; text-align: center; color: var(--dim); font-size: 15px; }
+
+aside { width: 320px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 18px; min-height: 0; overflow: hidden; }
+#preview { min-height: 180px; display: grid; align-content: center; justify-items: center; background: var(--entry); border-radius: 12px; overflow: hidden; }
+#preview video, #preview img { width: 100%; max-height: 260px; object-fit: contain; }
+#preview audio { width: 100%; padding: 0 8px; }
+.placeholder { font-size: 28px; color: var(--border); }
+#title { font-size: 14px; font-weight: bold; word-break: break-all; margin-top: 6px; }
+aside .sub { white-space: normal; line-height: 1.6; }
+.tip { margin-top: auto; }
+
+footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 20px 0 24px; background: var(--surf); color: var(--muted); }
+footer #status { flex: 1; }
