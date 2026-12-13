@@ -20,6 +20,10 @@ if not exist "node_modules\electron\dist\electron.exe" (
 echo.
 echo [2/3] Building the app into dist\RakAset ...
 set "OUT=dist\RakAset"
+tasklist /fi "imagename eq RakAset.exe" 2>nul | "%SystemRoot%\System32\find.exe" /i "RakAset.exe" >nul && (
+    echo RakAset is running. Close it, then run this again.
+    goto :fail
+)
 if exist "%OUT%" rmdir /s /q "%OUT%" || goto :fail
 robocopy "node_modules\electron\dist" "%OUT%" /e /nfl /ndl /njh /njs >nul
 if errorlevel 8 goto :fail

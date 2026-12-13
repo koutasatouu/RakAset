@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const list = $('list');
 
-const TITLES = { vfx: 'VFX', sfx: 'Sound effects', lagu: 'Music' };
+const TITLES = { vfx: 'VFX', sfx: 'Sound effects', lagu: 'Music', other: 'Unsupported' };
 const NOTE = String.fromCharCode(0xf001);
 
 let tab = 'vfx';
@@ -14,6 +14,8 @@ let selected = new Set();
 let anchor = null;   // start of a Shift selection
 let current = null;  // file in the preview
 let scanId = 0;
+let dups = null;     // duplicate groups while that view is open, otherwise null
+let searching = false;
 
 const mb = (bytes) => bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 const date = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -30,25 +32,45 @@ const thumbs = new IntersectionObserver((entries) => {
     if (!entry.isIntersecting) continue;
     thumbs.unobserve(entry.target);
     const { file, pic } = entry.target;
-    const show = (url) => {
+    const show = (url, fallback) => {
       if (!url) return;
       const img = el('img');
+      img.onload = () => pic.replaceChildren(img);
+      if (fallback) img.onerror = fallback; // PSD, TIFF, HEIC and friends
       img.src = url;
-      pic.replaceChildren(img);
     };
-    if (file.kind === 'image') show(file.url);
-    else window.api.thumb(file.path).then(show);
+    const viaFfmpeg = () => window.api.thumb(file.path).then((url) => show(url));
+    if (file.kind === 'image') show(file.url, viaFfmpeg);
+    else viaFfmpeg();
   }
 }, { root: list, rootMargin: '200px' });
 
 function render() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
-  shown = files.filter((f) => {
+  const found = (f) => {
     const text = `${f.folder} ${f.name}`.toLowerCase();
     return words.every((w) => text.includes(w));
-  }).sort((a, b) => direction * (sortKey === 'name'
-    ? a.name.localeCompare(b.name, undefined, { numeric: true })
-    : a[sortKey] - b[sortKey]));
+  };
+  const headings = new Map(); // index in `shown` -> the group that starts there
+  if (dups) {
+    const byPath = new Map(files.map((f) => [f.path, f]));
+    shown = [];
+    for (const group of dups) {
+      const members = group.paths.map((p) => byPath.get(p)).filter(Boolean);
+      // A group with one file left is no longer a duplicate.
+      if (members.length < 2 || !members.some(found)) continue;
+      headings.set(shown.length, { type: group.type, count: members.length });
+      shown.push(...members);
+    }
+    $('dupsummary').textContent = headings.size
+      ? `${headings.size} group${headings.size === 1 ? '' : 's'}, ${shown.length} files. Preview before deleting.`
+      : 'No duplicates found.';
+    $('dupselect').disabled = ![...headings.values()].some((g) => g.type === 'identical');
+  } else {
+    shown = files.filter(found).sort((a, b) => direction * (sortKey === 'name'
+      ? a.name.localeCompare(b.name, undefined, { numeric: true })
+      : a[sortKey] - b[sortKey]));
+  }
 
   // Hidden files are never left selected, so Delete only hits what is visible.
   const visible = new Set(shown.map((f) => f.path));
@@ -61,7 +83,7 @@ function render() {
     row.dataset.index = index;
     const pic = el('div', file.kind === 'audio' ? 'pic fa' : 'pic', file.kind === 'audio' ? NOTE : file.name.split('.').pop().toUpperCase());
     const info = el('div');
-    info.append(el('div', 'name', file.name), el('div', 'sub', file.folder));
+    info.append(el('div', 'name', file.name), el('div', 'sub', tab === 'other' ? `${file.reason} · ${file.folder}` : file.folder));
     row.append(pic, info, el('div', 'num', date(sortKey === 'added' ? file.added : file.modified)), el('div', 'num', mb(file.size)));
     row.title = file.name;
     Object.assign(row, { file, pic });
@@ -69,8 +91,15 @@ function render() {
     return row;
   });
   if (!rows.length) {
-    rows.push(el('div', '', !config[tab]?.length ? 'No folders yet. Click "Add folder" to start.' : 'No matching files.'));
+    const why = dups && !words.length ? 'No duplicates in this library.' : 'No matching files.';
+    const none = !config.master?.length && !config[tab]?.length;
+    const empty = tab === 'other' && !none ? 'Nothing unsupported here.' : none ? 'No folders yet. Click "Master folder" or drop one here.' : why;
+    rows.push(el('div', '', empty));
     rows[0].id = 'empty';
+  }
+  for (const [index, group] of [...headings].reverse()) {
+    const label = group.type === 'identical' ? 'IDENTICAL FILES' : 'PROBABLY THE SAME (name or tags and length match)';
+    rows.splice(index, 0, el('div', `group ${group.type}`, `${label} · ${group.count}`));
   }
   list.replaceChildren(...rows);
   paint();
@@ -92,9 +121,17 @@ function preview(file) {
   box.replaceChildren(...(file ? [] : [el('span', 'fa placeholder', String.fromCharCode(0xf04b))]));
   $('title').textContent = file ? file.name : 'Click a file to preview it';
   $('info').textContent = file ? `${mb(file.size)} · modified ${date(file.modified)} · added ${date(file.added)}` : '';
+  $('meta').replaceChildren();
+  paintMove(file);
   if (!file) return;
+  if (file.reason) $('info').textContent += ` · ${file.reason}`;
+  window.api.metadata(file.path).then((meta) => { if (current === file && meta) showMetadata(meta); });
   if (file.kind === 'image') {
     const img = el('img');
+    img.onerror = () => {
+      img.onerror = null;
+      window.api.thumb(file.path).then((url) => { if (url && current === file) img.src = url; });
+    };
     img.src = file.url;
     box.append(img);
     return;
@@ -119,28 +156,99 @@ function preview(file) {
   box.append(media);
 }
 
+function showMetadata(meta) {
+  const clock = (s) => (s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+  const rows = [
+    ['Title', meta.title], ['Artist', meta.artist], ['Album', meta.album],
+    ['Length', meta.duration && clock(meta.duration)],
+    ['Picture', meta.width && `${meta.width} × ${meta.height}`],
+    ['Video', meta.videoCodec], ['Audio', meta.audioCodec],
+    ['Sample rate', meta.sampleRate && `${meta.sampleRate / 1000} kHz`],
+    ['Bitrate', meta.duration && meta.bitrate && `${Math.round(meta.bitrate / 1000)} kbps`]
+  ].filter(([, value]) => value);
+  $('meta').replaceChildren(...rows.flatMap(([label, value]) => [el('dt', '', label), el('dd', '', value)]));
+}
+
+function showDups(groups) {
+  dups = groups;
+  $('sort').hidden = Boolean(groups);
+  $('dupbar').hidden = !groups;
+  selected.clear();
+  anchor = null;
+  list.scrollTop = 0;
+  render();
+}
+
+async function findDups() {
+  if (searching || !files.length) return;
+  searching = true;
+  $('finddups').disabled = true;
+  const id = scanId;
+  $('status').textContent = 'Looking for duplicates...';
+  try {
+    const groups = await window.api.duplicates(files.map(({ path, name, size, kind }) => ({ path, name, size, kind })));
+    if (id === scanId) showDups(groups); // the library was not switched or reloaded meanwhile
+  } finally {
+    searching = false;
+    $('finddups').disabled = false;
+  }
+}
+
+// In each identical group keep the oldest copy and select the rest. "Probably" groups are left to the user.
+function selectCopies() {
+  selected.clear();
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const visible = new Set(shown.map((f) => f.path));
+  for (const group of dups.filter((g) => g.type === 'identical')) {
+    const members = group.paths.filter((p) => visible.has(p)).map((p) => byPath.get(p));
+    members.sort((a, b) => a.added - b.added || a.name.length - b.name.length);
+    for (const extra of members.slice(1)) selected.add(extra.path);
+  }
+  paint();
+}
+
 async function load() {
   const id = ++scanId;
   $('status').textContent = 'Reading folders...';
   const result = await window.api.scan(tab);
   if (id !== scanId) return;
   files = result.files;
+  for (const button of document.querySelectorAll('.nav')) button.querySelector('small').textContent = result.counts[button.dataset.tab] || '';
   renderFolders(result.missing);
-  render();
+  if (dups) showDups(null); // results belong to the previous list of files
+  else render();
 }
 
 function renderFolders(missing = []) {
-  const chips = (config[tab] || []).map((folder) => {
+  const entries = [...(config.master || []).map((folder) => ['master', folder]), ...(config[tab] || []).map((folder) => [tab, folder])];
+  const chips = entries.map(([key, folder]) => {
     const lost = missing.includes(folder);
-    const chip = el('span', lost ? 'folder missing' : 'folder');
-    chip.append(el('span', 'fa', String.fromCharCode(lost ? 0xf071 : 0xf07b)), el('span', '', lost ? `Not found: ${folder}` : folder));
+    const master = key === 'master';
+    const chip = el('span', `folder${master ? ' master' : ''}${lost ? ' missing' : ''}`);
+    const icon = lost ? 0xf071 : master ? 0xf187 : 0xf07b;
+    chip.append(el('span', 'fa', String.fromCharCode(icon)), el('span', '', lost ? `Not found: ${folder}` : folder));
+    if (master) chip.title = 'Master folder: sorted into every section';
     const remove = el('button', 'fa', String.fromCharCode(0xf00d));
     remove.title = 'Remove from this list (files are not deleted)';
-    remove.onclick = async () => { config = await window.api.removeFolder(tab, folder); load(); };
+    remove.onclick = async () => { setConfig(await window.api.removeFolder(key, folder)); load(); };
     chip.append(remove);
     return chip;
   });
   $('folders').replaceChildren(...chips);
+}
+
+// Lets the user correct a wrong guess between sound effect and music.
+function paintMove(file) {
+  const button = $('move');
+  button.hidden = !file || file.kind !== 'audio' || !['sfx', 'lagu'].includes(tab);
+  if (button.hidden) return;
+  const to = tab === 'sfx' ? 'lagu' : 'sfx';
+  button.textContent = `Move to ${TITLES[to]}`;
+  button.onclick = async () => {
+    preview(null);
+    setConfig(await window.api.setSection(file.path, to));
+    load();
+  };
 }
 
 function paintSort() {
@@ -161,12 +269,12 @@ function switchTab(next) {
   tab = next;
   for (const button of document.querySelectorAll('.nav')) button.classList.toggle('on', button.dataset.tab === tab);
   $('heading').textContent = TITLES[tab];
+  $('add').hidden = tab === 'other';
   files = [];
-  selected.clear();
   anchor = null;
   preview(null);
   renderFolders();
-  render();
+  showDups(null);
   list.scrollTop = 0;
   load();
 }
@@ -254,12 +362,19 @@ document.addEventListener('mousedown', () => { ownDrag = false; });
 document.addEventListener('mousemove', (e) => { if (!e.buttons) ownDrag = false; });
 const fromOutside = (e) => !ownDrag && !$('confirm').open && e.dataTransfer.types.includes('Files');
 
+// Left half of the window adds to the open section, right half adds a master folder.
+const dropTarget = (e) => (tab === 'other' || e.clientX >= window.innerWidth / 2 ? 'master' : tab);
+
 document.addEventListener('dragover', (e) => {
   e.preventDefault(); // without this, dropping a file would open it in place of the app
   const ok = fromOutside(e);
   e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
   $('drop').hidden = !ok;
-  if (ok) $('drop-text').textContent = `Drop folders to add them to ${TITLES[tab]}`;
+  if (!ok) return;
+  $('drop-here').hidden = tab === 'other';
+  $('drop-here').querySelector('b').textContent = `Add to ${TITLES[tab]}`;
+  $('drop-here').classList.toggle('on', dropTarget(e) !== 'master');
+  $('drop-master').classList.toggle('on', dropTarget(e) === 'master');
 });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').hidden = true; });
 document.addEventListener('drop', async (e) => {
@@ -267,7 +382,7 @@ document.addEventListener('drop', async (e) => {
   $('drop').hidden = true;
   if (!fromOutside(e)) return;
   const paths = [...e.dataTransfer.files].map((file) => window.api.pathOf(file)).filter(Boolean);
-  const result = await window.api.dropFolders(tab, paths);
+  const result = await window.api.dropFolders(dropTarget(e), paths);
   setConfig(result.config);
   if (result.folders) load();
   else $('status').textContent = 'Only folders can be added. Drop a folder, not a file.';
@@ -278,6 +393,7 @@ $('reveal').onclick = () => window.api.reveal([...selected][0]);
 $('refresh').onclick = load;
 $('search').oninput = () => { list.scrollTop = 0; render(); };
 $('add').onclick = async () => { setConfig(await window.api.addFolder(tab)); load(); };
+$('addmaster').onclick = async () => { setConfig(await window.api.addFolder('master')); load(); };
 $('direction').onclick = () => { direction = -direction; resort(); };
 for (const chip of document.querySelectorAll('.chip')) {
   chip.onclick = () => {
@@ -302,8 +418,15 @@ document.addEventListener('keydown', (e) => {
     const next = Math.min(shown.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)));
     select(next, { shift: e.shiftKey });
     preview(shown[next]);
-    list.children[next].scrollIntoView({ block: 'nearest' });
+    list.querySelectorAll('.row')[next].scrollIntoView({ block: 'nearest' });
   }
+});
+
+$('finddups').onclick = findDups;
+$('dupback').onclick = () => showDups(null);
+$('dupselect').onclick = selectCopies;
+window.api.onDuplicatesProgress((done, total) => {
+  if (searching) $('status').textContent = `Looking for duplicates... ${done} of ${total}`;
 });
 
 paintSort();

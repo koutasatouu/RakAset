@@ -5,26 +5,24 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { pathToFileURL } = require('url');
+const { findDuplicates, metadata, loadCache, saveCache } = require('./duplicates');
 
 if (process.env.RAKASET_DATA) app.setPath('userData', process.env.RAKASET_DATA);
 app.setAppUserModelId('RakAset');
 
-const TYPES = {
-  audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'aif', 'aiff', 'wma'],
-  video: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg', 'm4v', 'wmv', 'mxf'],
-  image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']
-};
-const TABS = { vfx: ['video', 'image'], sfx: ['audio'], lagu: ['audio'] };
+const library = require('./library');
+const KEYS = ['master', 'vfx', 'sfx', 'lagu'];
 
 // Only files found by a scan may be dragged, deleted or previewed.
 const known = new Set();
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 function loadConfig() {
-  const config = { vfx: [], sfx: [], lagu: [], confirmDelete: true };
+  const config = { master: [], vfx: [], sfx: [], lagu: [], overrides: {}, confirmDelete: true };
   try {
     const saved = JSON.parse(fs.readFileSync(configFile(), 'utf8'));
-    for (const tab of Object.keys(TABS)) if (Array.isArray(saved[tab])) config[tab] = saved[tab];
+    for (const key of KEYS) if (Array.isArray(saved[key])) config[key] = saved[key];
+    config.overrides = { ...saved.overrides };
     config.confirmDelete = saved.confirmDelete !== false;
   } catch { /* first run */ }
   return config;
@@ -34,50 +32,31 @@ function saveConfig(config) {
   fs.writeFileSync(configFile(), JSON.stringify(config, null, 2));
 }
 
-const kindOf = (file) => {
-  const ext = path.extname(file).slice(1).toLowerCase();
-  return Object.keys(TYPES).find((kind) => TYPES[kind].includes(ext));
-};
-
-async function walk(dir, root, wanted, out) {
-  let entries;
-  try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) { await walk(full, root, wanted, out); continue; }
-    const kind = entry.isFile() && kindOf(full);
-    if (!kind || !wanted.includes(kind) || out.has(full)) continue;
-    try {
-      const stat = await fsp.stat(full);
-      known.add(full);
-      out.set(full, {
-        path: full,
-        name: entry.name,
-        folder: path.join(path.basename(root), path.relative(root, dir)),
-        kind,
-        size: stat.size,
-        modified: stat.mtimeMs,
-        added: stat.birthtimeMs,
-        url: pathToFileURL(full).href
-      });
-    } catch { /* vanished while scanning */ }
-  }
-}
-
 ipcMain.handle('config', () => loadConfig());
 
 ipcMain.handle('has-ffmpeg', () => new Promise((resolve) => {
   execFile('ffmpeg', ['-version'], { windowsHide: true }, (error) => resolve(!error));
 }));
 
-ipcMain.handle('scan', async (_e, tab) => {
-  const out = new Map();
-  const missing = [];
-  for (const root of loadConfig()[tab] || []) {
-    if (!fs.existsSync(root)) { missing.push(root); continue; }
-    await walk(root, root, TABS[tab], out);
+ipcMain.handle('scan', async (_e, section) => {
+  const { files, missing } = await library.scan(loadConfig());
+  saveCache();
+  const counts = { vfx: 0, sfx: 0, lagu: 0, other: 0 };
+  for (const file of files) {
+    known.add(file.path);
+    for (const name of file.sections) counts[name]++;
   }
-  return { files: [...out.values()], missing };
+  return { files: files.filter((f) => f.sections.includes(section)), counts, missing };
+});
+
+// Where an audio file is listed. Only changes the app, the file stays where it is.
+ipcMain.handle('set-section', (_e, file, section) => {
+  const config = loadConfig();
+  if (known.has(file) && ['sfx', 'lagu'].includes(section)) {
+    config.overrides[file] = section;
+    saveConfig(config);
+  }
+  return config;
 });
 
 function addFolders(tab, folders) {
@@ -90,7 +69,7 @@ function addFolders(tab, folders) {
 // Folders dropped from Explorer. Anything that is not a folder is ignored.
 ipcMain.handle('drop-folders', (_e, tab, paths) => {
   const folders = paths.filter((p) => {
-    try { return Boolean(TABS[tab]) && fs.statSync(p).isDirectory(); } catch { return false; }
+    try { return KEYS.includes(tab) && fs.statSync(p).isDirectory(); } catch { return false; }
   });
   return { config: addFolders(tab, folders), folders: folders.length };
 });
@@ -126,6 +105,15 @@ ipcMain.handle('trash', async (_e, files) => {
   }
   if (failed.length) dialog.showErrorBox('Could not delete', failed.join('\n'));
   return done;
+});
+
+ipcMain.handle('metadata', (_e, file) => (known.has(file) ? metadata(file) : null));
+
+ipcMain.handle('duplicates', (e, files) => {
+  const list = files.filter((f) => known.has(f.path));
+  return findDuplicates(list, (done, total) => {
+    if (!e.sender.isDestroyed() && (done % 10 === 0 || done === total)) e.sender.send('duplicates-progress', done, total);
+  });
 });
 
 ipcMain.handle('reveal', (_e, file) => { if (known.has(file)) shell.showItemInFolder(file); });
@@ -191,12 +179,13 @@ ipcMain.handle('thumb', (_e, file) => !known.has(file) ? null : cached(file, '.j
 
 ipcMain.handle('proxy', (_e, file) => {
   if (!known.has(file)) return null;
-  if (kindOf(file) === 'audio') return cached(file, '.m4a', (out) => ffmpeg(['-i', file, '-vn', '-c:a', 'aac', out]));
+  if (library.kindOf(file) === 'audio') return cached(file, '.m4a', (out) => ffmpeg(['-i', file, '-vn', '-c:a', 'aac', out]));
   return cached(file, '.mp4', (out) => ffmpeg(['-i', file, '-vf', 'scale=640:-2', '-pix_fmt', 'yuv420p',
     '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', out]));
 });
 
 app.whenReady().then(() => {
+  loadCache(path.join(app.getPath('userData'), 'metadata.json'));
   Menu.setApplicationMenu(null);
   const win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 980, minHeight: 560,
@@ -208,3 +197,4 @@ app.whenReady().then(() => {
   win.loadFile(path.join(__dirname, 'index.html'));
 });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', saveCache);

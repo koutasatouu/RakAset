@@ -11,13 +11,15 @@
   <nav>
     <div class="brand"><span class="badge fa">&#xf187;</span>RakAset</div>
     <div class="label">LIBRARY</div>
-    <button class="nav" data-tab="vfx"><span class="fa">&#xf008;</span>VFX</button>
-    <button class="nav" data-tab="sfx"><span class="fa">&#xf028;</span>Sound effects</button>
-    <button class="nav" data-tab="lagu"><span class="fa">&#xf001;</span>Music</button>
+    <button class="nav" data-tab="vfx"><span class="fa">&#xf008;</span>VFX<small></small></button>
+    <button class="nav" data-tab="sfx"><span class="fa">&#xf028;</span>Sound effects<small></small></button>
+    <button class="nav" data-tab="lagu"><span class="fa">&#xf001;</span>Music<small></small></button>
+    <button class="nav" data-tab="other"><span class="fa">&#xf05e;</span>Unsupported<small></small></button>
     <div class="bottom">
       <div id="warning" hidden><span class="fa">&#xf071;</span> FFmpeg not found. Thumbnails and some previews are off.</div>
-      <label class="check"><input type="checkbox" id="asktoggle" checked>Ask before deleting</label>
-      <button id="add" class="pill primary"><span class="fa">&#xf067;</span>Add folder</button>
+      <label class="check"><input type="checkbox" class="switch" id="asktoggle" checked>Ask before deleting</label>
+      <button id="addmaster" class="pill primary" title="One folder for everything, sorted into sections automatically"><span class="fa">&#xf187;</span>Master folder</button>
+      <button id="add" class="pill secondary"><span class="fa">&#xf067;</span>Add to this section</button>
       <button id="refresh" class="pill ghost" title="F5"><span class="fa">&#xf021;</span>Refresh</button>
     </div>
   </nav>
@@ -34,6 +36,12 @@
       <button class="chip" data-key="name">Name</button>
       <button class="chip" data-key="size">Size</button>
       <button id="direction" class="pill ghost"></button>
+      <button id="finddups" class="pill secondary"><span class="fa">&#xf0c5;</span>Find duplicates</button>
+    </div>
+    <div id="dupbar" hidden>
+      <button id="dupback" class="pill secondary"><span class="fa">&#xf060;</span>All files</button>
+      <span id="dupsummary"></span>
+      <button id="dupselect" class="pill secondary">Select identical copies</button>
     </div>
     <div class="columns">
       <div class="card table">
@@ -44,6 +52,8 @@
         <div id="preview"><span class="fa placeholder">&#xf04b;</span></div>
         <div id="title">Click a file to preview it</div>
         <div id="info" class="sub"></div>
+        <dl id="meta"></dl>
+        <button id="move" class="pill secondary" hidden></button>
         <div class="tip sub">Drop folders from Explorer to add them. Drag files from the list straight into Premiere Pro or After Effects.</div>
       </aside>
     </div>
@@ -55,7 +65,10 @@
     <button id="trash" class="pill danger" disabled><span class="fa">&#xf1f8;</span>Delete</button>
   </footer>
 </div>
-<div id="drop" hidden><div><span class="fa">&#xf07c;</span><span id="drop-text"></span></div></div>
+<div id="drop" hidden>
+  <div id="drop-here"><span class="fa">&#xf07c;</span><b></b><span>Only this section</span></div>
+  <div id="drop-master"><span class="fa">&#xf187;</span><b>Master folder</b><span>Sorted into VFX, Sound effects and Music</span></div>
+</div>
 <dialog id="confirm">
   <h2 id="confirm-title"></h2>
   <div id="confirm-names" class="sub"></div>

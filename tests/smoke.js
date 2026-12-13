@@ -17,9 +17,33 @@ make('smoke prores.mov', '-f', 'lavfi', '-i', 'testsrc2=d=3:s=320x180', '-c:v', 
 make('sticker.png', '-f', 'lavfi', '-i', 'testsrc=s=200x200', '-frames:v', '1');
 fs.utimesSync(path.join(assets, 'old boom.mp3'), new Date('2020-01-01'), new Date('2020-01-01'));
 
+// Music library for the duplicate finder: a copy, a re-download, and a namesake with another length.
+const music = path.join(tmp, 'music');
+fs.mkdirSync(music);
+const tune = (name, seconds, ...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=500:d=${seconds}`, ...args, path.join(music, name)]);
+tune('anthem.mp3', 4, '-metadata', 'title=Test Anthem', '-b:a', '128k');
+fs.copyFileSync(path.join(music, 'anthem.mp3'), path.join(music, 'anthem copy.mp3'));
+tune('rain.mp3', 3, '-b:a', '128k');
+tune('y2mate.com - rain (1).mp3', 3, '-b:a', '64k');
+tune('wind.mp3', 2);
+tune('wind (1).mp3', 8);
+
+// Master folder: everything in one place, to be sorted by the app.
+const master = path.join(tmp, 'everything');
+fs.mkdirSync(path.join(master, 'Sound Effects'), { recursive: true });
+fs.mkdirSync(path.join(master, 'loose'));
+const put = (name, ...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args, path.join(master, name)]);
+put(path.join('Sound Effects', 'hit.mp3'), '-f', 'lavfi', '-i', 'sine=d=2');
+put(path.join('loose', 'long tune.mp3'), '-f', 'lavfi', '-i', 'sine=d=70');
+put(path.join('loose', 'blip.mp3'), '-f', 'lavfi', '-i', 'sine=d=1');
+put(path.join('loose', 'clip.mp4'), '-f', 'lavfi', '-i', 'testsrc=d=1:s=160x90', '-pix_fmt', 'yuv420p', '-c:v', 'libx264');
+put(path.join('loose', 'new codec.mp4'), '-f', 'lavfi', '-i', 'testsrc=d=1:s=160x90', '-pix_fmt', 'yuv420p', '-c:v', 'libsvtav1');
+fs.writeFileSync(path.join(master, 'loose', 'photo.heic'), 'not a real picture');
+fs.writeFileSync(path.join(master, 'loose', 'notes.txt'), 'ignored');
+
 const data = path.join(tmp, 'data');
 fs.mkdirSync(data);
-fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ vfx: [assets], sfx: [assets], lagu: [] }));
+fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ vfx: [assets], sfx: [assets], lagu: [music] }));
 process.env.RAKASET_DATA = data;
 
 // A folder and a file to drop onto the window, like from Explorer.
@@ -94,12 +118,31 @@ app.on('web-contents-created', (_e, wc) => {
       check('next delete goes straight to the Recycle Bin', !(await open())
         && await until("!document.querySelector('#list .row')") && !exists(assets, 'old boom.mp3'));
 
+      await js("document.querySelector('[data-tab=lagu]').click()");
+      await until("document.querySelectorAll('#list .row').length === 6");
+      await press('finddups');
+      check('duplicate search finds two groups', await until("document.querySelectorAll('#list .group').length === 2"));
+      check('identical and probable copies are told apart', await js(
+        "document.querySelectorAll('.group.identical').length === 1 && document.querySelectorAll('.group.likely').length === 1"));
+      check('same name with another length is not a duplicate', !(await names()).includes('wind'));
+      await click('anthem.mp3');
+      check('preview shows metadata', await until("document.getElementById('meta').textContent.includes('Test Anthem')"));
+      await press('dupselect');
+      check('one extra identical copy gets selected', await js("document.querySelectorAll('#list .row.sel').length === 1"));
+      await press('trash');
+      await press('confirm-ok');
+      check('the resolved group disappears', await until("document.querySelectorAll('#list .group').length === 1"));
+      await press('dupback');
+      check('back to all files', await js("document.querySelectorAll('#list .row').length === 5"));
+      await js("document.querySelector('[data-tab=sfx]').click()");
+      await until("document.querySelector('[data-tab=sfx].on') && !document.querySelector('#list .row')");
+
       // A real OS-style drop, so the dropped items carry their paths.
       wc.debugger.attach();
-      const drop = async (item) => {
+      const drop = async (item, x = 500) => {
         for (const type of ['dragEnter', 'dragOver', 'drop']) {
           await wc.debugger.sendCommand('Input.dispatchDragEvent',
-            { type, x: 500, y: 400, data: { items: [], files: [item], dragOperationsMask: 1 } });
+            { type, x, y: 400, data: { items: [], files: [item], dragOperationsMask: 1 } });
         }
         await wait(800);
       };
@@ -117,6 +160,36 @@ app.on('web-contents-created', (_e, wc) => {
       check('asking can be turned back on', await open());
       fs.writeFileSync(path.join(os.tmpdir(), 'rakaset-dialog.png'), (await wc.capturePage()).toPNG());
       await press('confirm-cancel');
+
+      // Master folder, dropped on the right half of the window.
+      await js("document.querySelector('[data-tab=sfx]').click()");
+      await wait(800);
+      await js("document.dispatchEvent(new MouseEvent('mousedown'))");
+      await drop(master, 1000);
+      const section = async (name) => {
+        await js(`document.querySelector('[data-tab=${name}]').click()`);
+        await wait(1500);
+        return names();
+      };
+      await until("document.querySelector('.folder.master')");
+      const sfx = await section('sfx');
+      check('master: sound effects by folder name and length', sfx.includes('hit.mp3') && sfx.includes('blip.mp3') && !sfx.includes('long tune'));
+      const tunes = await section('lagu');
+      check('master: long audio goes to music', tunes.includes('long tune.mp3') && !tunes.includes('blip'));
+      const vfx = await section('vfx');
+      check('master: video goes to VFX, AV1 and HEIC do not', vfx.includes('clip.mp4') && !vfx.includes('new codec') && !vfx.includes('heic'));
+      const other = await section('other');
+      check('unsupported section lists AV1 and HEIC only', other.split('|').sort().join('|') === 'new codec.mp4|photo.heic');
+      check('the reason is shown', await js("document.querySelector('#list .sub').textContent.includes('convert') || document.querySelector('#list').textContent.includes('Convert')"));
+      fs.writeFileSync(path.join(os.tmpdir(), 'rakaset-other.png'), (await wc.capturePage()).toPNG());
+
+      await section('sfx');
+      await click('blip.mp3');
+      await press('move');
+      await wait(1500);
+      check('a wrong guess can be moved', (await section('lagu')).includes('blip.mp3'));
+      check('master files are not moved on disk', exists(master, 'loose', 'blip.mp3'));
+      fs.writeFileSync(path.join(os.tmpdir(), 'rakaset-master.png'), (await wc.capturePage()).toPNG());
     } catch (error) {
       check(error.message, false);
     }
