@@ -19,7 +19,9 @@ It also makes cleaning out old, unused assets quick.
 - **Preview** audio, video and images. Formats the player can't show (such as ProRes) are converted to a
   temporary preview copy with FFmpeg.
 - **Drag and drop** one or many files into your editor. The original files are used.
-- **Safe delete:** asks for confirmation, then moves files to the Recycle Bin.
+- **Add folders by dropping them** from File Explorer onto the window.
+- **Safe delete:** files go to the Recycle Bin. A confirmation pop-up has a "Don't ask me again" checkbox,
+  and "Ask before deleting" in the sidebar turns it back on.
 
 ## Requirements
 
@@ -53,7 +55,8 @@ npm start
 
 ## Usage
 
-1. Pick **VFX**, **Sound effects** or **Music** in the sidebar, then click **Add folder**.
+1. Pick **VFX**, **Sound effects** or **Music** in the sidebar, then click **Add folder** or drop folders
+   from File Explorer onto the window.
 2. Sort with the buttons above the list, or type in the search box.
 3. Click a file to preview it.
 4. Select files and drag them into Premiere Pro or After Effects.
@@ -71,6 +74,7 @@ npm start
 ## Good to know
 
 - Deleting a file that a Premiere or After Effects project still uses leaves it **offline** in that project.
+- If RakAset runs as administrator, Windows blocks folders dropped from a normal Explorer window.
 - Drag and drop fails if your editor runs **as administrator** and RakAset does not.
 - "Date added" is when the file was created in its current location, so files copied in one batch share a date.
   "Date modified" is usually the more useful one.

@@ -1,5 +1,5 @@
 // End-to-end smoke test: `npm test` (needs FFmpeg on PATH to generate sample files).
-const { app, dialog, shell } = require('electron');
+const { app, shell } = require('electron');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -22,9 +22,13 @@ fs.mkdirSync(data);
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ vfx: [assets], sfx: [assets], lagu: [] }));
 process.env.RAKASET_DATA = data;
 
-// No real dialogs, drags or Recycle Bin during tests.
+// A folder and a file to drop onto the window, like from Explorer.
+const extra = path.join(tmp, 'dropped folder');
+fs.mkdirSync(extra);
+fs.copyFileSync(path.join(assets, 'old boom.mp3'), path.join(extra, 'dropped.mp3'));
+
+// No real drags or Recycle Bin during tests.
 let dragged = [];
-dialog.showMessageBox = async () => ({ response: 1 });
 shell.trashItem = async (file) => fs.rmSync(file);
 
 let failed = 0;
@@ -64,10 +68,55 @@ app.on('web-contents-created', (_e, wc) => {
       await js("const q = document.getElementById('search'); q.value = 'whoosh click'; q.oninput()");
       check('search matches folder and name', (await names()) === 'click #1.wav');
 
+      const exists = (...p) => fs.existsSync(path.join(...p));
+      const open = () => js("document.getElementById('confirm').open");
+      const press = (id) => js(`document.getElementById('${id}').click()`);
+
       await click('click #1.wav');
-      await js("document.getElementById('trash').click()");
-      check('delete removes the file and its row', await until("!document.querySelector('#list .row')")
-        && !fs.existsSync(path.join(assets, 'whoosh', 'click #1.wav')));
+      await press('trash');
+      check('delete asks first', await open());
+      await press('dontask');
+      await press('confirm-cancel');
+      await wait(300);
+      check('cancel keeps the file and keeps asking', exists(assets, 'whoosh', 'click #1.wav')
+        && await js("document.getElementById('asktoggle').checked"));
+
+      await press('trash');
+      await press('dontask');
+      await press('confirm-ok');
+      check('confirmed delete removes the file and its row', await until("!document.querySelector('#list .row')")
+        && !exists(assets, 'whoosh', 'click #1.wav'));
+      check("\"don't ask again\" is remembered", JSON.parse(fs.readFileSync(path.join(data, 'config.json'))).confirmDelete === false);
+
+      await js("const s = document.getElementById('search'); s.value = ''; s.oninput()");
+      await click('old boom.mp3');
+      await press('trash');
+      check('next delete goes straight to the Recycle Bin', !(await open())
+        && await until("!document.querySelector('#list .row')") && !exists(assets, 'old boom.mp3'));
+
+      // A real OS-style drop, so the dropped items carry their paths.
+      wc.debugger.attach();
+      const drop = async (item) => {
+        for (const type of ['dragEnter', 'dragOver', 'drop']) {
+          await wc.debugger.sendCommand('Input.dispatchDragEvent',
+            { type, x: 500, y: 400, data: { items: [], files: [item], dragOperationsMask: 1 } });
+        }
+        await wait(800);
+      };
+      await js("document.dispatchEvent(new MouseEvent('mousedown'))");
+      await drop(path.join(extra, 'dropped.mp3'));
+      check('dropping a file adds nothing', await js("document.querySelectorAll('.folder').length === 1"));
+      await drop(extra);
+      check('dropping a folder adds it', await until("document.querySelectorAll('.folder').length === 2")
+        && await until("document.querySelector('#list .name')?.textContent === 'dropped.mp3'"));
+      fs.writeFileSync(path.join(os.tmpdir(), 'rakaset-ui.png'), (await wc.capturePage()).toPNG());
+      await press('asktoggle');
+      await click('dropped.mp3');
+      await press('trash');
+      await wait(300);
+      check('asking can be turned back on', await open());
+      fs.writeFileSync(path.join(os.tmpdir(), 'rakaset-dialog.png'), (await wc.capturePage()).toPNG());
+      await press('confirm-cancel');
     } catch (error) {
       check(error.message, false);
     }

@@ -16,6 +16,7 @@
     <button class="nav" data-tab="lagu"><span class="fa">&#xf001;</span>Music</button>
     <div class="bottom">
       <div id="warning" hidden><span class="fa">&#xf071;</span> FFmpeg not found. Thumbnails and some previews are off.</div>
+      <label class="check"><input type="checkbox" id="asktoggle" checked>Ask before deleting</label>
       <button id="add" class="pill primary"><span class="fa">&#xf067;</span>Add folder</button>
       <button id="refresh" class="pill ghost" title="F5"><span class="fa">&#xf021;</span>Refresh</button>
     </div>
@@ -43,7 +44,7 @@
         <div id="preview"><span class="fa placeholder">&#xf04b;</span></div>
         <div id="title">Click a file to preview it</div>
         <div id="info" class="sub"></div>
-        <div class="tip sub">Select files, then drag them straight into Premiere Pro or After Effects.</div>
+        <div class="tip sub">Drop folders from Explorer to add them. Drag files from the list straight into Premiere Pro or After Effects.</div>
       </aside>
     </div>
   </section>
@@ -54,6 +55,17 @@
     <button id="trash" class="pill danger" disabled><span class="fa">&#xf1f8;</span>Delete</button>
   </footer>
 </div>
+<div id="drop" hidden><div><span class="fa">&#xf07c;</span><span id="drop-text"></span></div></div>
+<dialog id="confirm">
+  <h2 id="confirm-title"></h2>
+  <div id="confirm-names" class="sub"></div>
+  <p>Files still used by a Premiere/After Effects project will show as media offline.</p>
+  <label class="check"><input type="checkbox" id="dontask">Don't ask me again</label>
+  <div class="actions">
+    <button id="confirm-cancel" class="pill secondary" autofocus>Cancel</button>
+    <button id="confirm-ok" class="pill danger">Move to Recycle Bin</button>
+  </div>
+</dialog>
 <script src="renderer.js"></script>
 </body>
 </html>

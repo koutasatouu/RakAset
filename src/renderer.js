@@ -80,7 +80,7 @@ function paint() {
   for (const row of list.querySelectorAll('.row')) row.classList.toggle('sel', selected.has(row.file.path));
   const picked = shown.filter((f) => selected.has(f.path));
   const size = picked.reduce((sum, f) => sum + f.size, 0);
-  $('status').textContent = `${shown.length} files` + (picked.length ? ` · ${picked.length} selected (${mb(size)})` : '');
+  $('status').textContent = `${shown.length} file${shown.length === 1 ? '' : 's'}` + (picked.length ? ` · ${picked.length} selected (${mb(size)})` : '');
   $('trash').disabled = !picked.length;
   $('reveal').disabled = picked.length !== 1;
 }
@@ -198,23 +198,86 @@ list.addEventListener('dragstart', (e) => {
   e.preventDefault();
   const row = e.target.closest('.row');
   if (!row) return;
+  ownDrag = true;
   if (!selected.has(row.file.path)) select(Number(row.dataset.index), {});
   window.api.drag(shown.filter((f) => selected.has(f.path)).map((f) => f.path));
 });
 
-async function trash() {
-  if (!selected.size) return;
-  if (current && selected.has(current.path)) preview(null); // release the file first
-  const gone = new Set(await window.api.trash([...selected]));
-  files = files.filter((f) => !gone.has(f.path));
-  render();
+// Resolves to true when the user confirms. Esc and Cancel both mean no.
+function askDelete(paths) {
+  const dialog = $('confirm');
+  const names = paths.slice(0, 8).map((p) => p.split(/[\\/]/).pop());
+  if (paths.length > 8) names.push(`... and ${paths.length - 8} more`);
+  $('confirm-title').textContent = `Delete ${paths.length} file${paths.length > 1 ? 's' : ''}?`;
+  $('confirm-names').textContent = names.join('\n');
+  $('dontask').checked = false;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true });
+  });
 }
+
+function setConfig(next) {
+  config = next;
+  $('asktoggle').checked = config.confirmDelete;
+}
+
+let deleting = false;
+async function trash() {
+  if (!selected.size || deleting) return;
+  deleting = true;
+  try {
+    const paths = [...selected];
+    if (config.confirmDelete) {
+      if (!(await askDelete(paths))) return;
+      // Only remembered when the delete is confirmed, never on Cancel.
+      if ($('dontask').checked) setConfig(await window.api.setConfirmDelete(false));
+    }
+    if (current && paths.includes(current.path)) preview(null); // release the file first
+    const gone = new Set(await window.api.trash(paths));
+    files = files.filter((f) => !gone.has(f.path));
+    render();
+    if (gone.size) $('status').textContent = `Moved ${gone.size} file${gone.size > 1 ? 's' : ''} to the Recycle Bin`;
+  } finally {
+    deleting = false;
+  }
+}
+
+$('confirm-ok').onclick = () => $('confirm').close('ok');
+$('confirm-cancel').onclick = () => $('confirm').close();
+$('asktoggle').onchange = async () => setConfig(await window.api.setConfirmDelete($('asktoggle').checked));
+
+// Dropping folders from Explorer. Dragging our own files out must not count.
+let ownDrag = false;
+document.addEventListener('mousedown', () => { ownDrag = false; });
+document.addEventListener('mousemove', (e) => { if (!e.buttons) ownDrag = false; });
+const fromOutside = (e) => !ownDrag && !$('confirm').open && e.dataTransfer.types.includes('Files');
+
+document.addEventListener('dragover', (e) => {
+  e.preventDefault(); // without this, dropping a file would open it in place of the app
+  const ok = fromOutside(e);
+  e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+  $('drop').hidden = !ok;
+  if (ok) $('drop-text').textContent = `Drop folders to add them to ${TITLES[tab]}`;
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').hidden = true; });
+document.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  $('drop').hidden = true;
+  if (!fromOutside(e)) return;
+  const paths = [...e.dataTransfer.files].map((file) => window.api.pathOf(file)).filter(Boolean);
+  const result = await window.api.dropFolders(tab, paths);
+  setConfig(result.config);
+  if (result.folders) load();
+  else $('status').textContent = 'Only folders can be added. Drop a folder, not a file.';
+});
 
 $('trash').onclick = trash;
 $('reveal').onclick = () => window.api.reveal([...selected][0]);
 $('refresh').onclick = load;
 $('search').oninput = () => { list.scrollTop = 0; render(); };
-$('add').onclick = async () => { config = await window.api.addFolder(tab); load(); };
+$('add').onclick = async () => { setConfig(await window.api.addFolder(tab)); load(); };
 $('direction').onclick = () => { direction = -direction; resort(); };
 for (const chip of document.querySelectorAll('.chip')) {
   chip.onclick = () => {
@@ -226,6 +289,7 @@ for (const chip of document.querySelectorAll('.chip')) {
 for (const button of document.querySelectorAll('.nav')) button.onclick = () => switchTab(button.dataset.tab);
 
 document.addEventListener('keydown', (e) => {
+  if ($('confirm').open) return;
   if (e.key === 'F5') return load();
   if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); return $('search').focus(); }
   if (e.target === $('search') || e.target.closest('video, audio')) return;
@@ -244,4 +308,4 @@ document.addEventListener('keydown', (e) => {
 
 paintSort();
 window.api.hasFfmpeg().then((found) => { $('warning').hidden = found; });
-window.api.config().then((saved) => { config = saved; switchTab(tab); });
+window.api.config().then((saved) => { setConfig(saved); switchTab(tab); });

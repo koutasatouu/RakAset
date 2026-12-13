@@ -21,10 +21,11 @@ const known = new Set();
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 function loadConfig() {
-  const config = { vfx: [], sfx: [], lagu: [] };
+  const config = { vfx: [], sfx: [], lagu: [], confirmDelete: true };
   try {
     const saved = JSON.parse(fs.readFileSync(configFile(), 'utf8'));
     for (const tab of Object.keys(TABS)) if (Array.isArray(saved[tab])) config[tab] = saved[tab];
+    config.confirmDelete = saved.confirmDelete !== false;
   } catch { /* first run */ }
   return config;
 }
@@ -79,16 +80,33 @@ ipcMain.handle('scan', async (_e, tab) => {
   return { files: [...out.values()], missing };
 });
 
+function addFolders(tab, folders) {
+  const config = loadConfig();
+  config[tab] = [...new Set([...config[tab], ...folders])];
+  saveConfig(config);
+  return config;
+}
+
+// Folders dropped from Explorer. Anything that is not a folder is ignored.
+ipcMain.handle('drop-folders', (_e, tab, paths) => {
+  const folders = paths.filter((p) => {
+    try { return Boolean(TABS[tab]) && fs.statSync(p).isDirectory(); } catch { return false; }
+  });
+  return { config: addFolders(tab, folders), folders: folders.length };
+});
+
+ipcMain.handle('set-confirm-delete', (_e, value) => {
+  const config = loadConfig();
+  config.confirmDelete = Boolean(value);
+  saveConfig(config);
+  return config;
+});
+
 ipcMain.handle('add-folder', async (e, tab) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
     title: 'Choose folders', properties: ['openDirectory', 'multiSelections']
   });
-  const config = loadConfig();
-  if (!result.canceled) {
-    config[tab] = [...new Set([...config[tab], ...result.filePaths])];
-    saveConfig(config);
-  }
-  return config;
+  return result.canceled ? loadConfig() : addFolders(tab, result.filePaths);
 });
 
 ipcMain.handle('remove-folder', (_e, tab, folder) => {
@@ -98,20 +116,9 @@ ipcMain.handle('remove-folder', (_e, tab, folder) => {
   return config;
 });
 
-ipcMain.handle('trash', async (e, files) => {
+// The confirmation pop-up lives in the window, see askDelete() in renderer.js.
+ipcMain.handle('trash', async (_e, files) => {
   const list = files.filter((f) => known.has(f));
-  if (!list.length) return [];
-  const names = list.slice(0, 8).map((f) => path.basename(f));
-  if (list.length > 8) names.push(`... and ${list.length - 8} more`);
-  const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(e.sender), {
-    type: 'warning',
-    buttons: ['Cancel', 'Move to Recycle Bin'],
-    defaultId: 0,
-    cancelId: 0,
-    message: `Delete ${list.length} file${list.length > 1 ? 's' : ''}?`,
-    detail: `${names.join('\n')}\n\nFiles still used by a Premiere/After Effects project will show as media offline.`
-  });
-  if (response !== 1) return [];
   const done = [];
   const failed = [];
   for (const file of list) {
